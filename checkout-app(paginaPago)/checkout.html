@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pago - TRUE.</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 480px; margin: 2rem auto; padding: 0 1rem; }
+  .row { display: flex; justify-content: space-between; margin: .5rem 0; }
+  .total { font-weight: 700; border-top: 1px solid #ddd; padding-top: .5rem; }
+  input, button { width: 100%; padding: .7rem; margin: .3rem 0; box-sizing: border-box; }
+  .error { color: #b00020; }
+  .muted { color: #666; font-size: .85rem; }
+  button.secondary { background: #eee; }
+</style>
+</head>
+<body>
+  <h1>Pantalla de pago</h1>
+  <div id="loading">Cargando pedido...</div>
+
+  <div id="app" hidden>
+    <div id="summary"></div>
+    <hr>
+    <h3>Tus datos</h3>
+    <input id="name"    placeholder="Nombre completo">
+    <input id="email"   type="email" placeholder="Correo">
+    <input id="phone"   placeholder="Telefono">
+    <input id="address" placeholder="Direccion de envio">
+
+    <p class="muted">Modo sandbox: no se procesa ningun pago real ni se reciben datos de tarjeta.</p>
+    <button id="pay">Simular pago exitoso</button>
+    <button id="fail" class="secondary" type="button">Simular pago fallido</button>
+    <p id="error" class="error"></p>
+  </div>
+
+<script>
+const API = 'http://localhost:3000';
+const token = new URLSearchParams(location.search).get('token');
+const $ = id => document.getElementById(id);
+
+if (!token) {
+  $('loading').textContent = 'Token de pago faltante.';
+} else {
+  fetch(API + '/api/checkout/' + token)
+    .then(async r => {
+      if (!r.ok) throw new Error((await r.json()).error || 'Sesion invalida');
+      return r.json();
+    })
+    .then(order => {
+      if (order.status === 'paid') {
+        location.href = 'http://localhost:8080/gracias.html?token=' + token;
+        return;
+      }
+      if (order.status === 'expired') {
+        $('loading').textContent = 'La sesion de pago expiro. Vuelve a tu carrito.';
+        return;
+      }
+      renderSummary(order);
+      $('loading').hidden = true;
+      $('app').hidden = false;
+    })
+    .catch(e => $('loading').textContent = e.message);
+}
+
+function renderSummary(order) {
+  const fmt = n => '$' + n.toLocaleString('es-CO');
+  $('summary').innerHTML =
+    order.items.map(i =>
+      '<div class="row"><span>' + i.name + ' x ' + i.qty + '</span><span>' + fmt(i.lineTotal) + '</span></div>'
+    ).join('') +
+    '<div class="row total"><span>Total</span><span>' + fmt(order.total) + '</span></div>';
+}
+
+async function pay(simulate) {
+  $('error').textContent = '';
+  const customer = {
+    name: $('name').value.trim(),
+    email: $('email').value.trim(),
+    phone: $('phone').value.trim(),
+    address: $('address').value.trim(),
+  };
+  if (!customer.name || !customer.email || !customer.address) {
+    $('error').textContent = 'Completa nombre, correo y direccion.';
+    return;
+  }
+  const r = await fetch(API + '/api/checkout/' + token + '/pay', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ customer: customer, simulate: simulate }),
+  });
+  const data = await r.json();
+  if (!r.ok) { $('error').textContent = data.error || 'Pago rechazado'; return; }
+  location.href = data.redirectUrl;
+}
+
+$('pay').onclick = () => pay('success');
+$('fail').onclick = () => pay('fail');
+</script>
+</body>
+</html>
